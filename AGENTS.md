@@ -60,7 +60,7 @@ Non-trivial decisions (a new dependency or service, a storage or protocol change
 
 ## 6 · Quality gates
 
-A red job blocks the merge; there is no branch protection, so review holds it. Do not relax a threshold without a decision record.
+`main` takes changes only through a PR on which `green` and `pr-check` have passed. `programs` runs only on some PRs, so it isn't required: review holds a red one there. Do not relax a threshold without a decision record.
 
 **A skipped job counts as green:** `changes` skips the jobs marked ○ when only documents differ from a commit of the PR, or from `main`, that was green in a whole run; its summary links that run. On `main` everything runs. What counts as a document, and why code can't get past this way: [`docs/develop.md`](docs/develop.md#what-ci-runs).
 
@@ -74,6 +74,7 @@ A red job blocks the merge; there is no branch protection, so review holds it. D
 | `plugin` ○ | the plugin's module with Claude Code's own test kit, in a pinned Claude Code from npm that nobody signs in to, and `claude plugin validate`; for `directory-plugin/` with the rules of Claude's plugin directory, `--profile directory --strict` | `plugin/tests/`, `.github/workflows/ci.yml` |
 | `size` ○ | release binary size, posted to the job summary | the new-dependency rule (§7) |
 | `container` ○ | the ADR-0002 image builds, with the crates compiled in an earlier run as long as `Dockerfile` and `Cargo.*` are the same; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; its home door needs no key and refuses foreign names, its outside door needs one; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh`, `container_crates.sh` |
+| `green` | whether every other job of `ci.yml` succeeded, or was skipped for documents alone; it always reports, under one name, so it stands for them all | `.github/workflows/ci.yml`, `.github/scripts/test_ci.py` |
 | `programs` | the ready-made programs for Mac and Linux, each built and tried on its own kind of computer and fetched with `plugin/get.sh`; beside them the licence texts of all that is in them, and a crate without one fails it; they stay with the run, nothing is published. On `main`, by hand, and on a PR that touches `Cargo.*`, the `Dockerfile` or one of its own files; a PR that changes only `src/` doesn't run it, and one that does leaves out Apple silicon, which `main` builds after the merge | `.github/workflows/programs.yml`, `.github/scripts/program_try.sh`, `test_get.py`, `licences.py`, `.github/licences/` |
 | `release` | by hand on `main`: the programs as above and a draft of the release, in the only job that may write contents. Publishing it is a person's step, after the owner's word in chat. Then `released` gets it as a user does ([ADR-0023](docs/decisions/0023-ready-made-programs.md#a-release)) | `.github/workflows/release.yml`, `released.yml`, `.github/scripts/release.py`, `released_try.sh`, `test_release.py`, `.github/releases/` |
 | `registry` | by hand on `main`, after a release: `server.json` goes into the official MCP registry, for good, in the only job that may have `id-token: write` ([ADR-0023](docs/decisions/0023-ready-made-programs.md#the-entry-in-the-mcp-registry)) | `.github/workflows/registry.yml`, `test_release.py`, `server.json` |
@@ -190,6 +191,6 @@ Ask; never invent or silently choose. Precedence: this file > a decision record 
 - **Status:** an open issue is backlog; a linked open PR is in progress; closed is done. `needs-user` = waits on the owner; `needs-triage` = not yet placed. There is no Projects board yet: add one only by a decision record.
 - **Queue:** the open milestone first (§8), then labels `priority:now` → `priority:next` → `priority:later`, then lowest number. Dependencies are native `blocked_by`: `POST repos/innovestrum/keelboard/issues/<n>/dependencies/blocked_by` with the blocker's REST `.id`, never the node id.
 - Every new issue gets a milestone (or none + `needs-triage`) and a priority label in the same step. REST issue creation silently mints an unknown label name: copy labels from the list `gh api repos/innovestrum/keelboard/labels`.
-- `gh pr checks <N> --watch` without `--required`: the repo defines no required checks, so `--required` exits at once.
+- `gh pr checks <N> --watch` without `--required`: that one watches only `green` and `pr-check`, and a red `programs` goes unseen.
 - Confirm a merge with `gh pr view <N> --json state,mergedAt` (`state == MERGED`) before any cleanup; `--json merged` doesn't exist.
 - `gh pr create` is GraphQL. On "GraphQL rate limit", or where only REST works, `gh api repos/innovestrum/keelboard/pulls -X POST -f title=… -F body=@<file> -f head=<branch> -f base=main`.

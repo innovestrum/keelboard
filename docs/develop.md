@@ -49,11 +49,13 @@ cargo test --test directory_plugin                                              
 
 ## What CI runs
 
-The jobs are in [`AGENTS.md`](../AGENTS.md) §6. A push of code to a PR starts 12 of them with `pr-check`, a push of documents alone 3; GitHub runs 20 at once for all of the organisation.
+The jobs are in [`AGENTS.md`](../AGENTS.md) §6. A push of code to a PR starts 13 of them with `pr-check`, a push of documents alone 4; GitHub runs 20 at once for all of the organisation.
 
 **After a push of documents alone** the heavy jobs show as skipped. The first job, `changes`, has then found a commit that differs from what would be merged now only in documents and that GitHub has a green run for, with no job skipped. That commit is one of the PR's own that holds today's tip of `main`, or that tip itself. Anything else is a whole run: code pushed before that was red or never got to its end, a rebase, a `main` that has moved, no answer from GitHub. The summary of `changes` says which it was.
 
 A document is `README.md`, `AGENTS.md`, `SECURITY.md`, a `.md` in `docs/` or `.claude/`, or a picture in `assets/`. `plugin/`, `schema/` and `docs/examples/*.html` are code: users get them, or a test reads them. **A test can't find its document in CI?** The jobs that can be skipped delete the documents first, so that none comes to need one unnoticed. What a test reads is code: move the file, or take it off the list in [`what_changed.py`](../.github/scripts/what_changed.py).
+
+**A new job in `ci.yml`** goes into the `needs` of `green`, the last one there, which stands for all of them when `main` asks whether a PR is green. `pr-check` is red without it.
 
 **A new file in `tests/`** gets into one half of `rust` by its first letter, and a new check of the page into one of the three parts by its number. One part by hand: `PAGE_PART=2/3 cargo test --test page -- --ignored`.
 

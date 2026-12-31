@@ -99,7 +99,7 @@ class Look(unittest.TestCase):
 
     def test_a_run_that_skipped_proves_nothing_for_the_next(self):
         self.commit("src/a.rs")
-        self.github.ran(self.commit("docs/a.md"), rust="skipped")
+        self.github.ran(self.commit("docs/a.md"), rust="skipped", green="success")
         self.commit("docs/a.md")
         self.assertTrue(self.runs_everything())
 
