@@ -60,7 +60,7 @@ Non-trivial decisions (a new dependency or service, a storage or protocol change
 
 ## 6 · Quality gates
 
-`main` takes changes only through a PR on which `green` and `pr-check` have passed. `programs` runs only on some PRs, so it isn't required: review holds a red one there. Do not relax a threshold without a decision record.
+`main` takes changes only through a PR on which `green` and `pr-check` have passed. Nobody gets past that rule, the owner neither, since agents work under the same account: a PR that hangs on it goes to the owner, never the rule's settings ([#364](https://github.com/innovestrum/keelboard/issues/364)). `programs` runs only on some PRs, so it isn't required: review holds a red one there. Do not relax a threshold without a decision record.
 
 **A skipped job counts as green:** `changes` skips the jobs marked ○ when only documents differ from a commit of the PR, or from `main`, that was green in a whole run; its summary links that run. On `main` everything runs. What counts as a document, and why code can't get past this way: [`docs/develop.md`](docs/develop.md#what-ci-runs).
 
