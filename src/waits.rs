@@ -50,6 +50,11 @@ pub(crate) fn is_for_permission(refs: &Value) -> bool {
     refs[WAITS] == PERMISSION
 }
 
+/// Whether the ask with these `refs` wants no more than words, as far as anybody has said.
+pub(crate) fn is_question(refs: &Value) -> bool {
+    refs[WAITS].is_null()
+}
+
 /// What a line of "Waits in the chat" is, and what it says.
 pub(crate) struct Line {
     pub kind: &'static str,

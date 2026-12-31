@@ -13,8 +13,8 @@ use super::{
     ClientError, Left, PREFIX, PUSHED, START,
 };
 use crate::config::{is_attended, is_in_app};
-use crate::session::{asks_another, asks_nothing, asks_this, prompts_over};
-use crate::waits::{is_for_permission, unsigned, STEP, WAITS};
+use crate::session::{asked, prompts_over};
+use crate::waits::{is_for_permission, is_question, unsigned, STEP, WAITS};
 use crate::wake;
 
 /// Of the question, in characters. The chat has all of it.
@@ -29,6 +29,8 @@ const OF_ANOTHER_SESSION: &str = "[Cross-session ";
 const OF_A_VOICE_CALL: [&str; 2] = ["Claude (voice): ", "User (voice): "];
 /// Around a name, in several languages. A single one is an apostrophe too.
 const QUOTES: [char; 8] = ['"', '«', '»', '“', '”', '„', '「', '」'];
+/// So many turns that the owner hasn't started, and the question before them has mostly been settled (ADR-0032, #370).
+const TURNS: usize = 3;
 /// To take it back. The owner's message waits for that.
 const TAKE_BACK: Duration = Duration::from_secs(2);
 
@@ -36,11 +38,15 @@ const TAKE_BACK: Duration = Duration::from_secs(2);
 /// place of the session's one before it.
 pub fn question_in_text(input: impl Read) -> Result<(), Left> {
     let call = Call::read(input)?;
+    let asked = question_of(&call);
+    if matches!(asked, Err(Left::NoQuestion)) && !call.is_subagent {
+        return ends_without(&call);
+    }
     let Asks {
         question,
         is_step,
         beside,
-    } = question_of(&call)?;
+    } = asked?;
     let client = call.client();
     if client.as_ref().is_err_and(|e| !is_starting(e)) {
         return client.map(drop);
@@ -50,7 +56,7 @@ pub fn question_in_text(input: impl Read) -> Result<(), Left> {
     let id = format!("{PREFIX}{}-1", short_hash(of));
     // From here on it may wait for the board, and the session can go on meanwhile. If this can't be noted, the question
     // goes up all the same.
-    let _turn = asks_this(&call.session, &id);
+    let _turn = asked::asks_this(&call.session, &id, &call.prompt_id);
     let client = once_it_runs(Instant::now() + START, || call.client())?.within(START);
     let mine = client.mine()?;
     let is_up = |ask: &Value| ask["id"] == *id || is_named(ask, &client, &beside);
@@ -69,14 +75,43 @@ pub fn question_in_text(input: impl Read) -> Result<(), Left> {
         },
         older: in_chat(&mine, &call).rfind(|ask| !is_for_permission(&ask["refs"])),
     };
-    let is_over = || asks_another(&call.session, &id);
+    let is_over = || asked::asks_another(&call.session, &id);
     match line.goes_up(&client, &call, &id, is_over)? {
         true => Ok(()),
         false => Err(Left::WentOn),
     }
 }
 
-const WENT_ON: &str = "You went on in the chat.";
+/// A turn has ended without a question. After so many the line of the one before them goes.
+fn ends_without(call: &Call) -> Result<(), Left> {
+    match asked::ends(&call.session, &call.prompt_id) {
+        Some((ask, turns)) if turns >= TURNS => {
+            no_longer_waits_at(call, &ask).map_err(|left| Left::TookNoneOff(Box::new(left)))
+        }
+        _ => Err(Left::NoQuestion),
+    }
+}
+
+/// A step and a permission still wait, however much the session does without them.
+fn no_longer_waits_at(call: &Call, ask: &str) -> Result<(), Left> {
+    // Its own hook may be at the board with it still.
+    let _turn = asked::alone(&call.session);
+    // If the board is away for longer, the next turn does it.
+    let client = once_it_runs(Instant::now() + START, || call.client())?.within(START);
+    let mine = client.mine()?;
+    // Only now: a line of the next question is among them only if that is noted.
+    if asked::asks_another(&call.session, ask) {
+        return Err(Left::WentOn);
+    }
+    for line in in_chat(&mine, call).filter(|ask| is_question(&ask["refs"])) {
+        take_off(&client, line, NO_ANSWER)?;
+    }
+    asked::count_is_over(&call.session, ask);
+    Ok(())
+}
+
+pub(super) const WENT_ON: &str = "You went on in the chat.";
+const NO_ANSWER: &str = "The session has gone on without an answer.";
 
 /// What the board is to say of the session.
 pub(super) struct Line<'a> {
@@ -143,6 +178,11 @@ fn question_of(call: &Call) -> Result<Asks, Left> {
 
 /// The owner has written in the chat, so they have been there.
 pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
+    if is_of_voice_call(call) {
+        // They are there, and only talk: that isn't the session at work by itself.
+        asked::leaves_out(&call.session, &call.prompt_id);
+        return Ok(());
+    }
     match is_from_claude_code(call) {
         true => Ok(()),
         false => take_back(call),
@@ -151,21 +191,21 @@ pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
 
 /// The session no longer waits, nor at a dialog that is over. A hook that is still at its question finds that out by itself.
 pub(super) fn take_back(call: &Call) -> Result<(), Left> {
-    let _ = asks_nothing(&call.session);
+    let _ = asked::asks_nothing(&call.session);
     let _ = prompts_over(&call.session);
     let client = call.client()?;
     let mine = client.mine()?;
     let client = client.within(TAKE_BACK);
     for ask in in_chat(&mine, call) {
-        take_off(&client, ask)?;
+        take_off(&client, ask, WENT_ON)?;
     }
     Ok(end_left_over(&client, &mine, call)?)
 }
 
-pub(super) fn take_off(client: &Client, line: &Value) -> Result<(), ClientError> {
+pub(super) fn take_off(client: &Client, line: &Value, reason: &str) -> Result<(), ClientError> {
     let id = line["id"].as_str().unwrap_or_default();
     let version = line["version"].as_i64().unwrap_or_default();
-    ignore_refusal(client.withdraw(id, version, WENT_ON))
+    ignore_refusal(client.withdraw(id, version, reason))
 }
 
 /// Such as the end of a task in the background: `<task-notification>` and others of its kind. Nothing but the text says
@@ -180,8 +220,12 @@ fn is_from_claude_code(call: &Call) -> bool {
     let name = tag.and_then(|tag| tag.split(['>', ' ']).next());
     name.is_some_and(|name| name.contains('-') && !OF_THE_OWNER.contains(&name))
         || left.starts_with(OF_ANOTHER_SESSION)
-        || OF_A_VOICE_CALL.iter().any(|by| left.starts_with(by))
         || wake::is_prompt(left)
+}
+
+fn is_of_voice_call(call: &Call) -> bool {
+    let said = without_notes(&call.prompt);
+    OF_A_VOICE_CALL.iter().any(|by| said.starts_with(by))
 }
 
 /// The desktop app puts notes for Claude in front of what the owner writes.
