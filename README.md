@@ -102,9 +102,10 @@ keelboard is also an [MCP](https://modelcontextprotocol.io) server, `keelboard m
 computer and gives an agent the tools to put a question on the board and to read your answer. In Claude
 Code the plugin sets it up for you. [All the tools, and how to connect another client](docs/agents.md#mcp-server).
 
-You can look at its tools on Glama, a directory of MCP servers:
+Two directories of MCP servers list and rate it:
 
 [![keelboard's score on Glama](https://glama.ai/mcp/servers/innovestrum/keelboard/badges/score.svg)](https://glama.ai/mcp/servers/innovestrum/keelboard)
+[![keelboard on the M8ven Trust Index](https://m8ven.ai/badge/mcp/innovestrum-keelboard-njxjzw?v=fd3e5d2f443a07b5aa3082e82d07930a&variant=verified)](https://m8ven.ai/mcp/innovestrum-keelboard-njxjzw?s=readme)
 
 ## Good to know
 
